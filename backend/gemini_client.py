@@ -35,14 +35,28 @@ def _strip_json_fences(raw: str) -> str:
     return text.strip()
 
 
+FALLBACK_MODELS = [
+    GEMINI_MODEL,
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.7-flash",
+]
+
+
 async def _call_gemini_json(prompt: str, temperature: float = 0.1) -> Any:
-    """Call Gemini with JSON response mime type and 1 retry on transient 429/5xx."""
+    """Call Gemini with JSON response mime type and automatic fallback on transient 429/5xx."""
     client = _get_client()
 
-    async def _invoke() -> str:
+    candidates: List[str] = []
+    for m in FALLBACK_MODELS:
+        if m and m not in candidates:
+            candidates.append(m)
+
+    async def _invoke(model_name: str) -> str:
         def _sync_call() -> str:
             resp = client.models.generate_content(
-                model=GEMINI_MODEL,
+                model=model_name,
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     temperature=temperature,
@@ -54,18 +68,26 @@ async def _call_gemini_json(prompt: str, temperature: float = 0.1) -> Any:
         return await asyncio.to_thread(_sync_call)
 
     async with _gemini_sem:
-        try:
-            raw = await _invoke()
-        except Exception as exc:
-            msg = str(exc).lower()
-            if any(code in msg for code in ("429", "500", "502", "503", "504", "resource_exhausted", "unavailable")):
-                await asyncio.sleep(1.5)
-                raw = await _invoke()
-            else:
+        last_exc: Optional[Exception] = None
+        for idx, model_name in enumerate(candidates):
+            try:
+                raw = await _invoke(model_name)
+                cleaned = _strip_json_fences(raw)
+                return json.loads(cleaned)
+            except Exception as exc:
+                last_exc = exc
+                msg = str(exc).lower()
+                transient = any(
+                    code in msg
+                    for code in ("429", "500", "502", "503", "504", "404", "resource_exhausted", "unavailable", "not_found")
+                )
+                if transient and idx < len(candidates) - 1:
+                    await asyncio.sleep(0.8)
+                    continue
                 raise
-
-    cleaned = _strip_json_fences(raw)
-    return json.loads(cleaned)
+        if last_exc:
+            raise last_exc
+        return {}
 
 
 async def generate_discovery_queries(
