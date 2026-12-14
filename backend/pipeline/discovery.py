@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Callable, Dict, List, Set
 from urllib.parse import urlparse
 
-from config import MAX_CANDIDATES_PER_RUN
+from config import MAX_CANDIDATES_PER_RUN, MAX_PER_DOMAIN
 from gemini_client import generate_discovery_queries
 from models import FailedSource, SearchRequest, SourceType
 from tinyfish_client import extract_domain, tiny_search
@@ -211,6 +211,17 @@ async def run_discovery(
     if req.search_mode == "target":
         ranked_candidates = [c for c in ranked_candidates if c.is_target]
 
-    capped = ranked_candidates[:MAX_CANDIDATES_PER_RUN]
-    log_event(f"Discovered {len(candidates_by_url)} unique URLs; selected top {len(capped)} candidates for extraction.")
+    # Enforce per-domain diversity cap so one slow domain never monopolizes all slots
+    capped: List[DiscoveryCandidate] = []
+    domain_counts: Dict[str, int] = {}
+    for c in ranked_candidates:
+        cnt = domain_counts.get(c.domain, 0)
+        if cnt >= MAX_PER_DOMAIN:
+            continue
+        domain_counts[c.domain] = cnt + 1
+        capped.append(c)
+        if len(capped) >= MAX_CANDIDATES_PER_RUN:
+            break
+
+    log_event(f"Discovered {len(candidates_by_url)} unique URLs; selected top {len(capped)} diverse candidates for extraction.")
     return capped

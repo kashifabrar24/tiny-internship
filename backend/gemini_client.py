@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 from google import genai
 from google.genai import types
 
-from config import GEMINI_API_KEY, GEMINI_CONCURRENCY, GEMINI_MODEL
+from config import GEMINI_API_KEY, GEMINI_CONCURRENCY, GEMINI_MODEL, GEMINI_TIMEOUT_SEC
 from models import SearchPreferences, StudentProfile
 
 
@@ -38,14 +38,12 @@ def _strip_json_fences(raw: str) -> str:
 FALLBACK_MODELS = [
     GEMINI_MODEL,
     "gemini-3.5-flash-lite",
-    "gemini-3.1-flash-lite",
     "gemini-3.8-flash",
-    "gemini-3.7-flash",
 ]
 
 
 async def _call_gemini_json(prompt: str, temperature: float = 0.1) -> Any:
-    """Call Gemini with JSON response mime type and automatic fallback on transient 429/5xx."""
+    """Call Gemini with hard timeout and fast fallback on transient 429/5xx."""
     client = _get_client()
 
     candidates: List[str] = []
@@ -65,7 +63,7 @@ async def _call_gemini_json(prompt: str, temperature: float = 0.1) -> Any:
             )
             return resp.text or "{}"
 
-        return await asyncio.to_thread(_sync_call)
+        return await asyncio.wait_for(asyncio.to_thread(_sync_call), timeout=GEMINI_TIMEOUT_SEC)
 
     async with _gemini_sem:
         last_exc: Optional[Exception] = None
@@ -77,9 +75,9 @@ async def _call_gemini_json(prompt: str, temperature: float = 0.1) -> Any:
             except Exception as exc:
                 last_exc = exc
                 msg = str(exc).lower()
-                transient = any(
+                transient = isinstance(exc, asyncio.TimeoutError) or any(
                     code in msg
-                    for code in ("429", "500", "502", "503", "504", "404", "resource_exhausted", "unavailable", "not_found")
+                    for code in ("429", "500", "502", "503", "504", "404", "resource_exhausted", "unavailable", "not_found", "timeout")
                 )
                 if transient and idx < len(candidates) - 1:
                     await asyncio.sleep(0.8)

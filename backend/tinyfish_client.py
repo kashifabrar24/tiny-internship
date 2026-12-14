@@ -113,10 +113,13 @@ async def tiny_search(query: str, call_counter: Dict[str, int]) -> List[SearchHi
     async with _tinyfish_sem:
         call_counter["search"] = call_counter.get("search", 0) + 1
         async with httpx.AsyncClient(timeout=SEARCH_TIMEOUT_SEC) as client:
-            resp = await client.get(
-                TINYFISH_SEARCH_URL,
-                params={"query": query},
-                headers=headers,
+            resp = await asyncio.wait_for(
+                client.get(
+                    TINYFISH_SEARCH_URL,
+                    params={"query": query},
+                    headers=headers,
+                ),
+                timeout=SEARCH_TIMEOUT_SEC + 2.0,
             )
             resp.raise_for_status()
             payload = resp.json()
@@ -165,10 +168,13 @@ async def tiny_fetch(url: str, call_counter: Dict[str, int]) -> FetchResult:
         async with _tinyfish_sem:
             call_counter["fetch"] = call_counter.get("fetch", 0) + 1
             async with httpx.AsyncClient(timeout=FETCH_TIMEOUT_SEC) as client:
-                resp = await client.post(
-                    TINYFISH_FETCH_URL,
-                    json={"urls": [url]},
-                    headers=headers,
+                resp = await asyncio.wait_for(
+                    client.post(
+                        TINYFISH_FETCH_URL,
+                        json={"urls": [url]},
+                        headers=headers,
+                    ),
+                    timeout=FETCH_TIMEOUT_SEC + 2.0,
                 )
         if resp.status_code >= 400:
             reason = _detect_wall_or_block(resp.status_code, resp.text) or "http_error"
@@ -185,7 +191,7 @@ async def tiny_fetch(url: str, call_counter: Dict[str, int]) -> FetchResult:
             return res
 
         payload = resp.json()
-    except httpx.TimeoutException:
+    except (httpx.TimeoutException, asyncio.TimeoutError):
         return FetchResult(
             url=url,
             final_url=url,
@@ -298,10 +304,13 @@ async def tiny_agent(url: str, goal: str, call_counter: Dict[str, int]) -> Agent
         async with _tinyfish_sem:
             call_counter["agent"] = call_counter.get("agent", 0) + 1
             async with httpx.AsyncClient(timeout=AGENT_TIMEOUT_SEC) as client:
-                resp = await client.post(
-                    TINYFISH_AGENT_URL,
-                    json={"url": url, "goal": goal},
-                    headers=headers,
+                resp = await asyncio.wait_for(
+                    client.post(
+                        TINYFISH_AGENT_URL,
+                        json={"url": url, "goal": goal},
+                        headers=headers,
+                    ),
+                    timeout=AGENT_TIMEOUT_SEC + 5.0,
                 )
         if resp.status_code >= 400:
             reason = _detect_wall_or_block(resp.status_code, resp.text) or "http_error"
@@ -317,7 +326,7 @@ async def tiny_agent(url: str, goal: str, call_counter: Dict[str, int]) -> Agent
             return res
 
         payload = resp.json()
-    except httpx.TimeoutException:
+    except (httpx.TimeoutException, asyncio.TimeoutError):
         return AgentResult(
             url=url,
             text="",
