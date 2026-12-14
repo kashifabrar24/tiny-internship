@@ -141,3 +141,4 @@ class CalendarCheckRequest(BaseModel):
     job_id: str
     use_vit_preset: bool = True
     ics_content: Optional[str] = None
+    ical_url: Optional[str] = None

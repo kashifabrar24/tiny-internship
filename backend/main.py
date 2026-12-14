@@ -1,7 +1,12 @@
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException
+import io
+from pathlib import Path
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pypdf import PdfReader
 
 from models import (
     CalendarCheckRequest,
@@ -73,13 +78,54 @@ async def tailor_resume(req: TailorResumeRequest) -> dict:
     )
 
 
+@app.post("/api/parse-pdf")
+async def parse_pdf(file: UploadFile = File(...)) -> dict:
+    """Stateless PDF text extractor for Resume or LinkedIn 'Save to PDF' uploads."""
+    if not (file.filename or "").lower().endswith(".pdf"):
+        raise HTTPException(status_code=400, detail="Please upload a .pdf file")
+    content = await file.read()
+    try:
+        reader = PdfReader(io.BytesIO(content))
+        pages_text = [p.extract_text() or "" for p in reader.pages[:10]]
+        text = "\n".join(t.strip() for t in pages_text if t.strip())
+        if not text:
+            raise HTTPException(status_code=400, detail="Could not extract readable text from PDF")
+        return {"text": text[:12000]}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid PDF: {str(exc)[:120]}")
+
+
 @app.post("/api/calendar-check")
 async def calendar_check(req: CalendarCheckRequest) -> dict:
     job = JOBS.get(req.job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-    return check_calendar_clashes(
+    return await check_calendar_clashes(
         job.results,
         use_vit_preset=req.use_vit_preset,
         ics_content=req.ics_content,
+        ical_url=req.ical_url,
     )
+
+
+# Serve built React SPA when deployed as a single web service (e.g., Render / Railway)
+FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+if FRONTEND_DIST.exists():
+    assets_dir = FRONTEND_DIST / "assets"
+    if assets_dir.exists():
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+    @app.get("/")
+    async def serve_spa_root():
+        return FileResponse(FRONTEND_DIST / "index.html")
+
+    @app.get("/{full_path:path}")
+    async def serve_spa_fallback(full_path: str):
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="API endpoint not found")
+        candidate = FRONTEND_DIST / full_path
+        if candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(FRONTEND_DIST / "index.html")

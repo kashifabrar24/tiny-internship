@@ -4,6 +4,8 @@ import re
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
+import httpx
+
 from models import Internship
 
 
@@ -63,16 +65,42 @@ def parse_ics_events(ics_content: str) -> List[Dict[str, str]]:
     return events
 
 
-def check_calendar_clashes(
+def _parse_duration_days(duration_str: str) -> int:
+    s = (duration_str or "").lower()
+    m = re.search(r"(\d+)\s*(month|mo|week|wk)", s)
+    if not m:
+        return 0
+    num = int(m.group(1))
+    unit = m.group(2)
+    if unit.startswith("w"):
+        return num * 7
+    return num * 30
+
+
+async def fetch_ical_url(ical_url: str) -> str:
+    url = (ical_url or "").strip()
+    if not url.startswith("https://"):
+        raise ValueError("Google Calendar iCal URL must start with https://")
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        resp = await client.get(url)
+        resp.raise_for_status()
+        return resp.text
+
+
+async def check_calendar_clashes(
     results: List[Internship],
     use_vit_preset: bool = True,
     ics_content: Optional[str] = None,
+    ical_url: Optional[str] = None,
 ) -> Dict[str, Any]:
     events: List[Dict[str, str]] = []
     if use_vit_preset:
         events.extend(VIT_ACADEMIC_EVENTS_2026_27)
     if ics_content and ics_content.strip():
         events.extend(parse_ics_events(ics_content))
+    if ical_url and ical_url.strip():
+        remote_ics = await fetch_ical_url(ical_url)
+        events.extend(parse_ics_events(remote_ics))
 
     parsed_events: List[Tuple[str, date, date]] = []
     for ev in events:
@@ -83,7 +111,6 @@ def check_calendar_clashes(
         except ValueError:
             continue
 
-    # Find next free 45-min prep slot (date not inside any exam window)
     today = date.today()
     next_free = today
     for offset in range(0, 60):
@@ -95,32 +122,38 @@ def check_calendar_clashes(
     per_internship: Dict[str, Dict[str, Any]] = {}
     for item in results:
         dl = (item.deadline or "").strip()
-        if not re.match(r"^\d{4}-\d{2}-\d{2}$", dl):
-            per_internship[item.id] = {
-                "status": "Calendar Clear",
-                "clashes": [],
-                "note": "No fixed deadline date to clash with exams." if dl == "rolling" else "Deadline not stated.",
-            }
-            continue
+        dur_days = _parse_duration_days(item.duration)
+        clashes: List[Dict[str, str]] = []
 
-        dl_date = date.fromisoformat(dl)
-        clashes = [
-            {"summary": name, "start": s.isoformat(), "end": e.isoformat()}
-            for name, s, e in parsed_events
-            if s <= dl_date <= e
-        ]
-        if clashes:
-            per_internship[item.id] = {
-                "status": "Exam Clash",
-                "clashes": clashes,
-                "note": f"Deadline ({dl}) falls during {clashes[0]['summary']}.",
-            }
+        if re.match(r"^\d{4}-\d{2}-\d{2}$", dl):
+            dl_date = date.fromisoformat(dl)
+            window_end = dl_date + timedelta(days=dur_days) if dur_days > 0 else dl_date
+            for name, s, e in parsed_events:
+                if s <= window_end and e >= dl_date:
+                    clashes.append({"summary": name, "start": s.isoformat(), "end": e.isoformat()})
+            note = (
+                f"Overlaps with {clashes[0]['summary']}."
+                if clashes
+                else f"Clear of scheduled events from {dl}" + (f" (+{dur_days}d duration)." if dur_days else ".")
+            )
+        elif dur_days > 0:
+            window_end = today + timedelta(days=dur_days)
+            for name, s, e in parsed_events:
+                if s <= window_end and e >= today:
+                    clashes.append({"summary": name, "start": s.isoformat(), "end": e.isoformat()})
+            note = (
+                f"During next {dur_days}d internship window: {clashes[0]['summary']}."
+                if clashes
+                else f"Next {dur_days}d window clear of scheduled events."
+            )
         else:
-            per_internship[item.id] = {
-                "status": "Calendar Clear",
-                "clashes": [],
-                "note": f"Deadline ({dl}) does not overlap with scheduled exams.",
-            }
+            note = "No fixed deadline or duration to clash with scheduled events."
+
+        per_internship[item.id] = {
+            "status": "Exam Clash" if clashes else "Calendar Clear",
+            "clashes": clashes[:4],
+            "note": note,
+        }
 
     return {
         "events_loaded": len(parsed_events),

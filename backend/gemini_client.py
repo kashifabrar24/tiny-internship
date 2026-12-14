@@ -228,16 +228,31 @@ async def suggest_skill_gap_project(
     top_missing: List[Dict[str, Any]],
     roles_context: List[str],
 ) -> Dict[str, Any]:
-    """Generate a targeted mini-project suggestion based on real missing skills."""
-    prompt = f"""Based on the student's real GitHub stack and the top missing skills across their target internships, suggest ONE concrete, buildable weekend mini-project.
+    """Evaluate GitHub repos and generate a targeted mini-project + improvement suggestions."""
+    prompt = f"""Based on the student's real GitHub repositories (with README/dependency signals) and the top missing skills across their target internships, provide:
+1. A brief evaluation of each inspected GitHub repository ("strengths" = what is good, "improvements" = concrete ways to level it up).
+2. A list of top skills/tech stacks to improve.
+3. ONE concrete, buildable mini-project that covers the missing skills.
+
 Rules:
-- Only reference skills from top_missing and technologies from github_summary.
-- Keep title concise and description 2-3 actionable sentences.
+- Only reference repos and technologies actually present in github_summary, and missing skills from top_missing.
+- Be honest, concise, and constructive.
 Return JSON:
 {{
-  "title": "string",
-  "description": "string",
-  "skills_covered": ["string"]
+  "repo_reviews": [
+    {{
+      "name": "repo name",
+      "detected_stack": ["string"],
+      "strengths": "1 sentence on what is good",
+      "improvements": "1 sentence on what to improve"
+    }}
+  ],
+  "skills_to_improve": ["string"],
+  "suggested_project": {{
+    "title": "string",
+    "description": "2-3 actionable sentences",
+    "skills_covered": ["string"]
+  }}
 }}
 
 GitHub Summary: {json.dumps(github_summary, ensure_ascii=False)}
@@ -246,20 +261,29 @@ Target Roles: {json.dumps(roles_context[:5], ensure_ascii=False)}
 """
     try:
         data = await _call_gemini_json(prompt, temperature=0.2)
-        if isinstance(data, dict) and data.get("title"):
+        if isinstance(data, dict) and data.get("suggested_project"):
+            proj = data.get("suggested_project", {})
             return {
-                "title": str(data.get("title")),
-                "description": str(data.get("description", "")),
-                "skills_covered": [str(s) for s in data.get("skills_covered", []) if isinstance(s, str)],
+                "repo_reviews": data.get("repo_reviews", []) if isinstance(data.get("repo_reviews"), list) else [],
+                "skills_to_improve": [str(s) for s in data.get("skills_to_improve", []) if isinstance(s, str)],
+                "suggested_project": {
+                    "title": str(proj.get("title", "Targeted Mini-Project")),
+                    "description": str(proj.get("description", "")),
+                    "skills_covered": [str(s) for s in proj.get("skills_covered", []) if isinstance(s, str)],
+                },
             }
     except Exception:
         pass
 
     missing_names = [m["skill"] for m in top_missing[:3]]
     return {
-        "title": f"End-to-End {' + '.join(missing_names) or 'Full-Stack'} Mini-Project",
-        "description": f"Build a small, documented repository demonstrating {', '.join(missing_names) or 'core role skills'} with tests and a clear README.",
-        "skills_covered": missing_names,
+        "repo_reviews": [],
+        "skills_to_improve": missing_names,
+        "suggested_project": {
+            "title": f"End-to-End {' + '.join(missing_names) or 'Full-Stack'} Mini-Project",
+            "description": f"Build a small, documented repository demonstrating {', '.join(missing_names) or 'core role skills'} with tests and a clear README.",
+            "skills_covered": missing_names,
+        },
     }
 
 

@@ -154,7 +154,8 @@ async def test_verification_detects_closed_signals():
     assert 0.0 <= rec.internship.confidence <= 1.0
 
 
-def test_calendar_clash_detection():
+@pytest.mark.asyncio
+async def test_calendar_clash_detection():
     item_clash = Internship(
         id="i1",
         search_mode="discover",
@@ -169,5 +170,5 @@ def test_calendar_clash_detection():
         all_source_urls=["https://boards.greenhouse.io/testco/1"],
         retrieved_at="2026-12-14T00:00:00Z",
     )
-    res = check_calendar_clashes([item_clash], use_vit_preset=True)
+    res = await check_calendar_clashes([item_clash], use_vit_preset=True)
     assert res["per_internship"]["i1"]["status"] == "Exam Clash"

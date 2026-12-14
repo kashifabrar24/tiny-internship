@@ -57,3 +57,17 @@ export async function checkCalendar(payload) {
   }
   return res.json()
 }
+
+export async function parsePdf(file) {
+  const fd = new FormData()
+  fd.append('file', file)
+  const res = await fetch('/api/parse-pdf', {
+    method: 'POST',
+    body: fd,
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.detail || `PDF parse failed (${res.status})`)
+  }
+  return res.json()
+}
