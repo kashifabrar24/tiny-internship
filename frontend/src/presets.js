@@ -1,0 +1,58 @@
+export const PROFILE_PRESETS = {
+  profile_a: {
+    label: 'Profile A: AI/ML & Robotics, grad 2028',
+    search_mode: 'hybrid',
+    skills: ['Python', 'PyTorch', 'ROS2', 'Computer Vision', 'OpenCV', 'C++', 'Docker'],
+    preferred_roles: ['ML Intern', 'Robotics Intern', 'Computer Vision Intern'],
+    degree: 'B.Tech Computer Science (AI & Robotics)',
+    graduation_year: 2028,
+    target_companies: ['Nvidia', 'Sarvam AI', 'GreyOrange'],
+    github_username: '',
+    resume_text:
+      'B.Tech CSE (AI & Robotics) student graduating 2028. Built a ROS2 autonomous navigation stack with OpenCV and PyTorch object detection. Familiar with Docker and Linux.',
+    preferences: {
+      location: 'Bengaluru',
+      work_mode: '',
+      min_duration_months: 2,
+      min_stipend: '',
+      domains: ['AI/ML', 'Robotics'],
+    },
+  },
+  profile_b: {
+    label: 'Profile B: Full-Stack Web, grad 2027',
+    search_mode: 'hybrid',
+    skills: ['TypeScript', 'React', 'Node.js', 'FastAPI', 'PostgreSQL', 'Tailwind CSS', 'Git'],
+    preferred_roles: ['Full-Stack Intern', 'Backend Intern', 'Software Engineer Intern'],
+    degree: 'B.Tech Information Technology',
+    graduation_year: 2027,
+    target_companies: ['Razorpay', 'Postman', 'BrowserStack'],
+    github_username: '',
+    resume_text:
+      'B.Tech IT student graduating 2027. Built full-stack web apps using React, TypeScript, Node.js, FastAPI, and PostgreSQL with REST APIs and automated tests.',
+    preferences: {
+      location: 'Bengaluru',
+      work_mode: 'hybrid',
+      min_duration_months: 2,
+      min_stipend: '',
+      domains: ['Developer Tools', 'FinTech', 'SaaS'],
+    },
+  },
+  custom: {
+    label: 'Custom',
+    search_mode: 'hybrid',
+    skills: [],
+    preferred_roles: [],
+    degree: 'B.Tech Computer Science',
+    graduation_year: 2028,
+    target_companies: [],
+    github_username: '',
+    resume_text: '',
+    preferences: {
+      location: '',
+      work_mode: '',
+      min_duration_months: '',
+      min_stipend: '',
+      domains: [],
+    },
+  },
+}
